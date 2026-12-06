@@ -1,0 +1,2 @@
+# termo;preço mínimo;preço máximo  (a faixa evita acessórios e anúncios errados)
+fone bluetooth jbl;80;500
