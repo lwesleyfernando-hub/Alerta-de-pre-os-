@@ -1,4 +1,5 @@
-"""Teste: mostra quais consultas o Mercado Livre aceita para este app."""
+"""Teste 2: procura onde o preço aparece nas consultas que o app consegue fazer."""
+import json
 import os
 
 import requests
@@ -6,14 +7,11 @@ import requests
 API = "https://api.mercadolibre.com"
 
 
-def get(rotulo, url, tk=None, **params):
-    h = {"Authorization": f"Bearer {tk}"} if tk else {}
-    try:
-        r = requests.get(url, headers=h, params=params, timeout=30)
-        print(f"[{r.status_code}] {rotulo}\n    {r.text[:300]}\n")
-        return r
-    except Exception as e:
-        print(f"[falhou] {rotulo}: {e}\n")
+def get(rotulo, url, tk, **params):
+    r = requests.get(url, headers={"Authorization": f"Bearer {tk}"},
+                     params=params, timeout=30)
+    print(f"[{r.status_code}] {rotulo}")
+    return r
 
 
 r = requests.post(f"{API}/oauth/token", timeout=30, data={
@@ -21,17 +19,19 @@ r = requests.post(f"{API}/oauth/token", timeout=30, data={
     "client_id": os.environ["ML_CLIENT_ID"],
     "client_secret": os.environ["ML_CLIENT_SECRET"],
 })
+tk = r.json()["access_token"]
 print("token:", r.status_code)
-tk = r.json().get("access_token") if r.ok else None
 
-q = "fone bluetooth jbl"
-get("busca de anúncios COM token", f"{API}/sites/MLB/search", tk, q=q, limit=3)
-get("busca de anúncios SEM token", f"{API}/sites/MLB/search", None, q=q, limit=3)
-p = get("busca de produtos (catálogo) COM token", f"{API}/products/search", tk,
-        status="active", site_id="MLB", q=q)
-try:
-    pid = p.json()["results"][0]["id"]
-    get("detalhe do produto", f"{API}/products/{pid}", tk)
-    get("ofertas do produto", f"{API}/products/{pid}/items", tk)
-except Exception as e:
-    print("sem produto para detalhar:", e)
+r = get("busca de produtos", f"{API}/products/search", tk,
+        status="active", site_id="MLB", q="fone bluetooth jbl")
+achados = r.json().get("results", [])[:3]
+
+for prod in achados:
+    d = get("detalhe " + prod["id"], f"{API}/products/{prod['id']}", tk).json()
+    print("   campos:", sorted(d.keys()))
+    bb = d.get("buy_box_winner")
+    print("   buy_box_winner:", json.dumps(bb, ensure_ascii=False)[:400] if bb else "ausente")
+    if bb and bb.get("item_id"):
+        g = get("item " + bb["item_id"], f"{API}/items/{bb['item_id']}", tk)
+        print("   ", g.text[:200])
+    print()
