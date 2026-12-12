@@ -33,6 +33,7 @@ def menor_oferta(tk, termo, pmin, pmax):
     r = requests.get(f"{API}/sites/MLB/search", timeout=30,
                      headers={"Authorization": f"Bearer {tk}"},
                      params={"q": termo, "sort": "price_asc", "limit": 50})
+    print("ERRO", r.status_code, r.text[:500]) if r.status_code >= 400 else None
     r.raise_for_status()
     for it in r.json().get("results", []):
         if it.get("condition") != "new":
