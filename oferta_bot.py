@@ -146,8 +146,7 @@ def formatar(n, tag, selo):
         linhas.append(f"⭐ {num(n['ratingStar']):.1f} | {int(num(n.get('sales')))} vendidos")
     if selo:
         linhas.append(selo)
-    linhas += ["", f"🛒 {html.escape(n['offerLink'])}", "",
-               f"{tag} · Link de afiliado. Preço e estoque podem mudar."]
+    linhas += ["", f"🛒 {html.escape(n['offerLink'])}"]
     return "\n".join(linhas)
 
 
