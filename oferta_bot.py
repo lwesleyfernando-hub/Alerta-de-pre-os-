@@ -41,8 +41,9 @@ EXCLUIR = ["capa", "case ", "película", "adesivo", "refil", "reposição", "pe�
            "miniatura", "brinquedo", "almofada", "espuma", "só a ", "somente a "]
 CAMPOS = [
     "itemId productName price priceMin priceMax priceDiscountRate sales ratingStar imageUrl offerLink",
-    "itemId productName price priceMin priceMax imageUrl offerLink",
-    "productName price offerLink",
+    "itemId productName price priceMin priceMax sales ratingStar imageUrl offerLink",
+    "itemId productName price priceMin priceMax priceDiscountRate sales imageUrl offerLink",
+    "itemId productName price priceMin priceMax priceDiscountRate ratingStar imageUrl offerLink",
 ]
 
 
@@ -60,10 +61,16 @@ def buscar(palavra):
     for campos in CAMPOS:
         q = ('{ productOfferV2(keyword: %s, sortType: 2, page: 1, limit: 30) '
              '{ nodes { %s } } }' % (json.dumps(palavra, ensure_ascii=False), campos))
-        d = consulta(q)
-        if not d.get("errors"):
-            return d["data"]["productOfferV2"]["nodes"]
-        print("aviso:", palavra, json.dumps(d["errors"], ensure_ascii=False)[:200])
+        for tentativa in range(3):
+            d = consulta(q)
+            erros = d.get("errors")
+            if not erros:
+                return d["data"]["productOfferV2"]["nodes"]
+            codigo = (erros[0].get("extensions") or {}).get("code")
+            print("aviso:", palavra, codigo, str(erros[0].get("message"))[:80])
+            if codigo != 10000:
+                break
+            time.sleep(2)
     return []
 
 
@@ -80,6 +87,8 @@ def valido(n, pmin, pmax):
     if not (pmin <= preco <= pmax) or not n.get("offerLink"):
         return False
     if any(p in nome for p in EXCLUIR):
+        return False
+    if "sales" not in n and "ratingStar" not in n:
         return False
     if "sales" in n and num(n["sales"]) < MIN_VENDAS:
         return False
@@ -122,8 +131,13 @@ def pode_postar(item, preco, hoje):
     return dias >= DIAS_SEM_REPETIR or preco <= ult["p"] * 0.9
 
 
+def curto(t, limite=100):
+    t = (t or "").strip()
+    return t if len(t) <= limite else t[:limite].rsplit(" ", 1)[0] + "…"
+
+
 def formatar(n, tag, selo):
-    nome = html.escape((n["productName"] or "")[:110])
+    nome = html.escape(curto(n["productName"]))
     linhas = [f"🔥 <b>{nome}</b>", "", f"💰 <b>R$ {num(n['price']):.2f}</b>".replace(".", ",", 1)]
     desc = num(n.get("priceDiscountRate"))
     if desc >= 5:
@@ -187,7 +201,7 @@ def main():
                 item = registrar(hist, n, hoje)
                 if pode_postar(item, num(n["price"]), hoje):
                     candidatos[cat].append((pontos(n), n))
-            time.sleep(1)
+            time.sleep(2)
     for cat, n in escolher(candidatos):
         item = hist[uid(n)]
         tag = CATEGORIAS[cat][0]
