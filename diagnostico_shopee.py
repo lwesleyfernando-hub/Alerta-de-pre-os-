@@ -7,8 +7,12 @@ import time
 import requests
 
 URL = "https://open-api.affiliate.shopee.com.br/graphql"
-APP_ID = os.environ["SHOPEE_APP_ID"]
-SECRET = os.environ["SHOPEE_SECRET"]
+RAW_ID = os.environ["SHOPEE_APP_ID"]
+RAW_SECRET = os.environ["SHOPEE_SECRET"]
+APP_ID = RAW_ID.strip()
+SECRET = RAW_SECRET.strip()
+print("tamanho do AppID:", len(APP_ID), "| tamanho da senha:", len(SECRET),
+      "| espaços removidos:", len(RAW_ID) - len(APP_ID), "e", len(RAW_SECRET) - len(SECRET))
 
 
 def consulta(query):
