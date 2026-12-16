@@ -1,8 +1,16 @@
-name: Alerta diário
+name: Ofertas
 on:
   schedule:
-    - cron: "0 11 * * *"
+    - cron: "0 12,16,21 * * *"
+    - cron: "0 0 * * *"
   workflow_dispatch:
+    inputs:
+      postar:
+        description: "Postar de verdade no canal (desmarcado = só teste)"
+        type: boolean
+        default: false
+permissions:
+  contents: write
 jobs:
   rodar:
     runs-on: ubuntu-latest
@@ -11,7 +19,16 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install requests
-      - run: python diagnostico_shopee.py
+      - run: python oferta_bot.py
         env:
           SHOPEE_APP_ID: ${{ secrets.SHOPEE_APP_ID }}
           SHOPEE_SECRET: ${{ secrets.SHOPEE_SECRET }}
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CANAL: ${{ secrets.TG_CANAL }}
+          DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && !inputs.postar) && '1' || '0' }}
+      - run: |
+          git config user.name "bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add historico_ofertas.json
+          git commit -m "histórico de ofertas" || exit 0
+          git push
