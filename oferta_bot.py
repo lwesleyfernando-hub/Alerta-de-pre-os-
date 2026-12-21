@@ -6,6 +6,7 @@ import json
 import math
 import os
 import random
+import re
 import time
 
 import requests
@@ -17,28 +18,107 @@ TG_TOKEN = os.environ.get("TG_TOKEN", "").strip()
 TG_CANAL = os.environ.get("TG_CANAL", "").strip()
 DRY = os.environ.get("DRY_RUN") == "1"
 HIST = "historico_ofertas.json"
-MAX_POSTS = 3          # ofertas por execução
+MAX_POSTS = 1          # ofertas por execução (o agendamento roda a cada 20 minutos)
+BUSCAS_POR_RODADA = int(os.environ.get("BUSCAS", "15"))  # 0 = faz todas as buscas
 DIAS_SEM_REPETIR = 7
 MIN_VENDAS = 50
 MIN_NOTA = 4.5
 
-# categoria: (hashtag, [(busca, preço mínimo, preço máximo em R$)])
+# categoria: (hashtag, [(busca, preço mínimo, preço máximo em R$, [palavras permitidas])])
+# o 4º item é opcional: libera palavras que o filtro EXCLUIR normalmente bloqueia
 CATEGORIAS = {
     "Eletrônicos": ("#eletronicos", [
         ("fone bluetooth", 60, 400), ("smartwatch", 80, 500),
-        ("caixa de som bluetooth", 60, 500), ("power bank", 60, 300)]),
+        ("caixa de som bluetooth", 60, 500), ("power bank", 60, 300),
+        ("fone de ouvido sem fio", 50, 400), ("fone bluetooth jbl", 80, 500),
+        ("fone bluetooth lenovo", 40, 300), ("relógio inteligente", 80, 500),
+        ("smartwatch amazfit", 150, 900), ("caixa de som jbl", 100, 800),
+        ("caixa de som portátil", 50, 500), ("teclado mecânico", 80, 500),
+        ("mouse gamer", 40, 300), ("mouse sem fio", 30, 200),
+        ("controle de videogame", 60, 400), ("controle bluetooth celular", 60, 300),
+        ("projetor", 150, 1000), ("projetor portátil", 150, 1000),
+        ("câmera wifi", 50, 300), ("câmera de segurança wifi", 60, 350),
+        ("microfone", 40, 400), ("microfone lapela sem fio", 40, 300),
+        ("roteador wifi", 80, 500), ("roteador tp-link", 80, 500),
+        ("webcam full hd", 60, 400), ("suporte para notebook", 30, 250),
+        ("hub usb c", 40, 300), ("mouse pad gamer", 20, 150)]),
     "Casa": ("#casa", [
         ("jogo de panelas", 120, 900), ("faqueiro", 60, 400),
-        ("frigideira antiaderente", 50, 300), ("air fryer", 200, 900)]),
+        ("frigideira antiaderente", 50, 300), ("air fryer", 200, 900),
+        ("jogo de panelas antiaderente", 150, 900), ("jogo de panelas tramontina", 200, 1200),
+        ("panela de pressão", 80, 500), ("panela de pressão elétrica", 250, 800),
+        ("frigideira tramontina", 60, 300), ("air fryer mondial", 250, 800),
+        ("air fryer philco", 250, 800), ("air fryer 12 litros", 300, 900),
+        ("liquidificador", 80, 500), ("liquidificador portátil", 30, 200),
+        ("cafeteira elétrica", 70, 500), ("cafeteira expresso", 150, 1200),
+        ("sanduicheira", 60, 250), ("pote hermético", 30, 250),
+        ("kit potes herméticos", 40, 250), ("organizador de cozinha", 30, 250),
+        ("escorredor de louça", 35, 250), ("jogo de talheres", 60, 400),
+        ("utensílios de cozinha silicone", 40, 250), ("jogo de facas", 50, 300)]),
+    "Ventilação": ("#ventilacao", [
+        ("ventilador de mesa", 70, 350), ("ventilador de coluna", 130, 600),
+        ("ventilador de parede", 120, 450), ("climatizador de ar", 250, 1500),
+        ("umidificador de ar", 40, 300), ("circulador de ar", 150, 600),
+        ("piscina inflável", 80, 800), ("ventilador portátil recarregável", 30, 200),
+        ("ventilador arno", 100, 500), ("ventilador mondial", 100, 500)]),
     "Carro": ("#carro", [
         ("kit limpeza automotiva", 40, 300), ("aspirador automotivo", 50, 300),
-        ("cera automotiva", 25, 200), ("lavadora alta pressão", 150, 900)]),
+        ("cera automotiva", 25, 200), ("lavadora alta pressão", 150, 900),
+        ("suporte de celular veicular", 20, 200), ("suporte de celular moto", 25, 200),
+        ("capacete", 100, 600), ("capa de chuva moto", 30, 250, ["capa"]),
+        ("capa de chuva motociclista", 40, 250, ["capa"]),
+        ("compressor de ar portátil", 80, 500), ("compressor automotivo", 80, 500),
+        ("aspirador de pó automotivo", 50, 300), ("acessórios para carro", 25, 300),
+        ("acessórios para moto", 30, 400), ("kit ferramentas automotivo", 60, 500),
+        ("macaco hidráulico", 80, 500), ("carregador veicular", 25, 200),
+        ("câmera de ré", 60, 400)]),
     "Ferramentas": ("#ferramentas", [
         ("furadeira", 100, 600), ("parafusadeira", 100, 600),
-        ("kit de ferramentas", 60, 500), ("jogo de chaves", 40, 300)]),
+        ("kit de ferramentas", 60, 500), ("jogo de chaves", 40, 300),
+        ("parafusadeira 21v", 120, 600), ("furadeira de impacto", 100, 600),
+        ("chave de impacto", 150, 800), ("jogo de soquetes", 50, 400),
+        ("maleta de ferramentas", 80, 500), ("alicate", 30, 250),
+        ("jogo de alicates", 50, 300), ("esmerilhadeira", 100, 600),
+        ("serra elétrica", 100, 800), ("serra tico-tico", 100, 500),
+        ("trena", 15, 120), ("trena a laser", 40, 300),
+        ("parafusadeira bosch", 150, 900), ("furadeira black decker", 120, 600),
+        ("kit de ferramentas tramontina", 80, 600)]),
+    "Beleza": ("#beleza", [
+        ("secador de cabelo", 60, 500), ("secador taiff", 120, 600),
+        ("escova secadora", 80, 500), ("chapinha", 60, 500),
+        ("prancha alisadora", 60, 500), ("máquina de cortar cabelo", 60, 400),
+        ("máquina de cortar cabelo profissional", 80, 500), ("barbeador elétrico", 50, 400),
+        ("barbeador philips", 100, 600), ("aparador de pelos", 30, 300),
+        ("trimmer barba", 40, 300)]),
+    "Organização": ("#organizacao", [
+        ("sapateira", 50, 400), ("prateleira", 40, 400),
+        ("mesa dobrável", 80, 500), ("cadeira dobrável", 60, 400),
+        ("cadeira de escritório", 200, 900), ("luminária led", 25, 250),
+        ("organizador multiuso", 25, 250), ("varal", 50, 400),
+        ("varal de chão", 60, 350), ("espelho decorativo", 50, 500),
+        ("espelho de corpo inteiro", 100, 600),
+        ("decoração para casa", 30, 300, ["adesivo"])]),
+    "Brinquedos": ("#brinquedos", [
+        ("carrinho de controle remoto", 60, 500, ["brinquedo", "miniatura"]),
+        ("carrinho controle remoto 4x4", 80, 500, ["brinquedo", "miniatura"]),
+        ("bicicleta infantil", 250, 900), ("patinete", 100, 600),
+        ("brinquedo educativo", 25, 250, ["brinquedo"]),
+        ("brinquedos infantis", 25, 250, ["brinquedo", "miniatura"]),
+        ("piscina infantil", 80, 600), ("mesa de pebolim", 150, 900),
+        ("mesa de ping pong", 200, 1200), ("mesa de jogos", 100, 900)]),
+    "Pets": ("#pets", [
+        ("cama para cachorro", 40, 350, ["almofada", "espuma"]),
+        ("cama para gato", 40, 300, ["almofada", "espuma"]),
+        ("bebedouro automático pet", 40, 250), ("fonte bebedouro gato", 50, 300),
+        ("comedouro automático", 80, 500), ("comedouro pet", 20, 200),
+        ("brinquedo para cachorro", 15, 150, ["brinquedo"]),
+        ("brinquedo para gato", 15, 150, ["brinquedo"]),
+        ("caixa de transporte pet", 80, 400), ("arranhador para gatos", 40, 400),
+        ("coleira peitoral cachorro", 20, 150)]),
 }
-EXCLUIR = ["capa", "case ", "película", "adesivo", "refil", "reposição", "peça",
-           "miniatura", "brinquedo", "almofada", "espuma", "só a ", "somente a "]
+# palavras inteiras que indicam acessório/peça solta (ex.: "capa", mas não "capacete")
+EXCLUIR_RE = re.compile(
+    r"\b(capa|case|película|adesivo|refil|reposição|peça|miniatura|brinquedo|almofada|espuma)\b")
 CAMPOS = [
     "itemId productName price priceMin priceMax priceDiscountRate sales ratingStar imageUrl offerLink",
     "itemId productName price priceMin priceMax sales ratingStar imageUrl offerLink",
@@ -81,12 +161,14 @@ def num(x, padrao=0.0):
         return padrao
 
 
-def valido(n, pmin, pmax):
+def valido(n, pmin, pmax, permitir=()):
     preco = num(n.get("price"))
     nome = (n.get("productName") or "").lower()
     if not (pmin <= preco <= pmax) or not n.get("offerLink"):
         return False
-    if any(p in nome for p in EXCLUIR):
+    if set(EXCLUIR_RE.findall(nome)) - set(permitir):
+        return False
+    if "só a " in nome or "somente a " in nome:
         return False
     if "sales" not in n and "ratingStar" not in n:
         return False
@@ -177,6 +259,23 @@ def escolher(candidatos):
     return escolhidos
 
 
+def sortear(n):
+    """Escolhe n buscas por rodada, revezando as categorias (0 = todas)."""
+    if not n:
+        return {c: list(b) for c, (t, b) in CATEGORIAS.items()}
+    filas = {c: random.sample(b, len(b)) for c, (t, b) in CATEGORIAS.items()}
+    plano = {c: [] for c in CATEGORIAS}
+    ordem = list(CATEGORIAS)
+    random.shuffle(ordem)
+    total = 0
+    while total < n and any(filas.values()):
+        for c in ordem:
+            if filas[c] and total < n:
+                plano[c].append(filas[c].pop())
+                total += 1
+    return plano
+
+
 def main():
     hoje = dt.date.today()
     try:
@@ -185,16 +284,19 @@ def main():
         hist = {}
     candidatos = {}
     vistos = set()
+    plano = sortear(BUSCAS_POR_RODADA)
     for cat, (tag, buscas) in CATEGORIAS.items():
         candidatos[cat] = []
-        for palavra, pmin, pmax in buscas:
+        for busca in plano[cat]:
+            palavra, pmin, pmax = busca[:3]
+            permitir = busca[3] if len(busca) > 3 else ()
             try:
                 nodes = buscar(palavra)
             except Exception as e:
                 print("erro na busca", palavra, e)
                 continue
             for n in nodes:
-                if not valido(n, pmin, pmax) or uid(n) in vistos:
+                if not valido(n, pmin, pmax, permitir) or uid(n) in vistos:
                     continue
                 vistos.add(uid(n))
                 item = registrar(hist, n, hoje)
