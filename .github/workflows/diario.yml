@@ -1,8 +1,7 @@
 name: Ofertas
 on:
   schedule:
-    - cron: "0 12,16,21 * * *"
-    - cron: "0 0 * * *"
+    - cron: "*/20 12-23,0-3 * * *"
   workflow_dispatch:
     inputs:
       postar:
@@ -11,6 +10,9 @@ on:
         default: false
 permissions:
   contents: write
+concurrency:
+  group: ofertas
+  cancel-in-progress: false
 jobs:
   rodar:
     runs-on: ubuntu-latest
@@ -31,4 +33,5 @@ jobs:
           git config user.email "bot@users.noreply.github.com"
           git add historico_ofertas.json
           git commit -m "histórico de ofertas" || exit 0
+          git pull --rebase -X theirs
           git push
